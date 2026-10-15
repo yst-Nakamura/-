@@ -478,6 +478,40 @@ tr.summary-row:first-of-type td{border-top:2px solid var(--ocean);}
 }
 #toast.show{opacity:0.95;}
 
+/* ===== 修正依頼フォーム(ヘッダーのボタン+下から出るシート) ===== */
+header .btn-fb{
+  min-height:44px;padding:6px 12px;border-radius:8px;
+  border:1px solid var(--ocean);background:transparent;color:var(--white);
+  font-size:0.85rem;font-weight:700;
+}
+#fbSheet{
+  max-height:92vh;overflow-y:auto;
+  visibility:hidden;
+  transition:transform 0.18s ease-out,visibility 0s linear 0.18s;
+}
+#fbSheet.show{visibility:visible;transition-delay:0s;}
+#fbSheet .fb-head{display:flex;align-items:center;justify-content:space-between;}
+#fbSheet .fb-head h3{margin:0;}
+#fbSheet .fb-x{min-width:44px;min-height:44px;border:none;background:none;font-size:1.4rem;color:var(--gray);}
+#fbSheet .fb-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+#fbSheet .fb-kinds button{
+  min-height:44px;border:1px solid var(--mist);border-radius:10px;
+  background:var(--white);color:var(--ink);font-weight:700;font-size:0.85rem;
+}
+#fbSheet .fb-kinds button.on{background:var(--green);border-color:var(--green);color:var(--white);}
+#fbSheet label{display:block;font-size:0.75rem;color:var(--gray);margin:8px 0 2px;}
+#fbSheet select,#fbSheet input[type=text],#fbSheet textarea{
+  width:100%;min-height:44px;padding:8px 10px;
+  border:1px solid var(--mist);border-radius:8px;
+  background:var(--white);color:var(--ink);
+  font-family:inherit;font-size:16px; /* 16px未満だとiPhoneで入力時に画面が拡大される */
+}
+#fbSheet textarea{min-height:0;line-height:1.5;resize:none;}
+#fbSheet .fb-who{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+#fbSheet .fb-note{font-size:0.75rem;color:var(--danger);margin-top:4px;line-height:1.5;}
+#fbSheet .fb-err{font-size:0.82rem;color:var(--danger);margin-top:6px;font-weight:700;}
+#fbSheet .fb-send{width:100%;margin-top:10px;}
+
 /* 未保存マーカー */
 .dirty-dot{
   display:inline-block;width:10px;height:10px;border-radius:50%;
@@ -538,6 +572,7 @@ table.kintai-detail-table input[type="time"],table.kintai-detail-table input[typ
 
 <header>
   <h1>シフト作成</h1>
+  <button type="button" class="btn-fb" id="btnFeedback" aria-haspopup="dialog">修正依頼</button>
   <div class="fac-select">
     <select id="facSelect" aria-label="拠点の切り替え"></select>
   </div>
@@ -975,6 +1010,27 @@ table.kintai-detail-table input[type="time"],table.kintai-detail-table input[typ
   <div class="codes" id="sheetCodes"></div>
 </div>
 
+<!-- 修正依頼フォーム -->
+<div class="sheet-bg" id="fbBg"></div>
+<div class="sheet" id="fbSheet" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <div class="fb-head">
+    <h3 id="fbTitle">修正依頼・質問を送る</h3>
+    <button type="button" class="fb-x" id="fbClose" aria-label="閉じる">×</button>
+  </div>
+  <div class="fb-kinds" id="fbKinds" role="group" aria-label="種類"></div>
+  <label for="fbScreen">どの画面のことですか</label>
+  <select id="fbScreen"></select>
+  <label for="fbBody">内容(どこで・何をしたら・どうなったか/どうしてほしいか)</label>
+  <textarea id="fbBody" rows="4" maxlength="3000" placeholder="例:勤怠タブで、○日の残業の時間が打刻と合いません"></textarea>
+  <div class="fb-note">利用者さんの氏名など、個人が分かる情報は書かないでください。</div>
+  <div class="fb-who">
+    <div><label for="fbName">お名前</label><input type="text" id="fbName" maxlength="40" autocomplete="name"></div>
+    <div><label for="fbFacility">所属</label><input type="text" id="fbFacility" maxlength="60" placeholder="例:かえりえ上北沢"></div>
+  </div>
+  <div class="fb-err" id="fbErr" role="alert"></div>
+  <button type="button" class="btn btn-primary fb-send" id="fbSend">送信する</button>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -983,6 +1039,7 @@ table.kintai-detail-table input[type="time"],table.kintai-detail-table input[typ
 /* ================= 修正ログ =================
    コードを変更したら必ずここに1行追加すること */
 const CHANGELOG_DATA = [
+  { version: 'v1.55.0', date: '2026-10-15', label: '新機能', text: 'ヘッダーに「修正依頼」ボタンを追加。不具合・修正依頼・要望・質問を、種類・画面・内容・お名前・所属を入力して送れるようにした(かえりえポータルの「修正依頼・質問を送る」と同じ仕組み)。ログインの仕組みが無いため、お名前と所属は自分で入力する(一度入力するとこの端末に覚える。所属の初期値は開いている拠点名)。「どの画面のことですか」は開いているタブが初期値。内容の欄には「利用者さんの氏名など個人が分かる情報は書かないでください」の注意書きを表示。送った内容は①shift-app-workerの新設`/api/feedback`でD1の`feedback`表に必ず保存、②Apps Script(シフト作成アプリ専用の新規スクリプト)経由でスプレッドシートの「修正依頼」タブへ追記(列: 受付番号・受付日時・社員番号・名前・所属・役職・種類・画面・内容・端末。社員番号・役職は空欄)。スプレッドシートへ送れなかった分は未送信(synced=0)として残り、毎朝10:00のcronか次の送信成功時に送り直す(受付番号で二重追記を防止)。1時間に30件を超える受付は止める連投対策あり。`/api/shifts`のPOSTとは別の入口にしてあるため、シフトの確定状態には影響しない。本番の設定(D1の表の追加・Workerのデプロイ・Apps Scriptの公開・合言葉と送り先URLの登録)は完了済みで、本番Workerに試験の依頼を1件送り、スプレッドシートまで届くこと(synced=1)を確認済み' },
   { version: 'v1.54.0', date: '2026-09-17', label: 'バグ修正', text: '設定タブの「マニュアルを開く」リンクを修正。v1.53.0で追加したマニュアルはClaudeの「ドキュメント」機能で作っていたため、開くのにClaudeアカウントへのログインが必要になってしまっていた(ユーザーからの報告で発覚)。同じ内容をHTMLの単体ページ(Artifact)として作り直し、ログイン不要で開けるリンクに差し替えた。あわせて拠点管理者・職員が読みやすいよう、目次つき・折りたたみ式FAQ・Coastal Morningパレット準拠のデザインに調整' },
   { version: 'v1.53.0', date: '2026-09-17', label: '改善', text: '設定タブに「使い方・初期設定マニュアル」カードを追加。拠点管理者・職員向けに、拠点/職員の初期登録から、シフト自動作成、看多機のかんたき/訪問看護の分けて作成する運用(v1.52.0)、希望休の提出方法、勤怠(予定・実績・残業・法定上限)の見方までをまとめたマニュアルを別途作成し、そのリンクを「マニュアルを開く」ボタンから開けるようにした。コード変更はリンク追加のみ' },
   { version: 'v1.52.0', date: '2026-09-04', label: '新機能', text: '看多機(kantaki)の「かんたき(介護)」と「訪問看護」のシフトを別々に自動作成できるようにした。ユーザー要望: 「介護と看護のシフトを別々に作成し、両方完成後に全体シフトで1枚に表示・確認したい。かんたきの3対1計算には看護師1名を含む要件があるが、これは訪問看護側が必ず通いに看護師を配置するので、かんたき側は看護師1名ぶんを差し引いた人数で作成してよい」との方針を確認して対応。**生成ロジックの分離**: 既存の`generateShifts()`(houkan/shoutaki用)はそのまま残し、看多機専用に`generateKaigoShifts(fac)`(介護職のみ対象。通いの3対1必要人数を`kayoiNeedFor(fac,wd)-1+訪問介護必要数`とし、送迎ルート合計からも看護師ぶんの+1を除外。旧Step2の看護師関連判定・旧Step3.6(看護師確保+介護バックフィル)は看護師依存が無くなったため丸ごと削除)と`generateNurseShifts(fac)`(看護師のみ対象。必要人数を`1(通い側)+訪問看護ルート数`とする独立ループ。オンコール担当の抽選もこちらに移植)を新設。**表示切替**: 看多機のみ`viewMode`を「かんたき/訪問看護/全体シフト」の3択にし(houkan/shoutakiは従来の「全体シフト/訪問看護のみ」のまま)、自動作成ボタンは選んでいるビューに応じて新関数を呼び分ける(全体シフトは確認専用のためボタン自体を非表示に)。全体シフトの結合表示・配置番号(通介①・通看②など、看護師がいれば最後の1枠を予約する既存ロジック)・人員配置チェックは変更なし(`positionLabelsForDay`/`checkDay`は元々全職員の実データを直接見る作りだったため無改修で新設計と整合)。**拠点タブ**: 看多機のみ「かんたき設定/訪問看護設定/共通設定」の見出しでフォームを再編成し、休み希望の入力可能日数を`kibouDaysKaigo`(かんたき用)/`kibouDaysNurse`(訪問看護用)に分離(かんたきと訪問看護で希望日数が違うことがあるため。houkan/shoutakiは従来の単一`kibouDays`のまま)。**GAS(コード.gs)・kibou.html対応**: `FAC_HEADERS`に「休み希望日数(かんたき)」「休み希望日数(訪問看護)」列を追加(末尾に追記、既存列のインデックスは変更なし)、`kibouInfo()`が拠点タイプ+両方の上限日数+職員の職種を返すようにし、`submitKibou()`とkibou.htmlの`maxDays()`が「看多機なら職員の職種(看護師かどうか)で上限を切り替え、それ以外は従来通り単一のkibouDaysを使う」判定に対応。**要デプロイ**: 今回はGAS(Google Apps Script)側の`コード.gs`と`kibou.html`も変更したため、Apps Scriptエディタから「新しいデプロイ」を実行する必要がある(shift_dashboard.htmlのGitHub Pages分とは別の作業)。**検証**: ブラウザでテスト拠点(zzプレフィックス、看多機・介護職員3名+看護師2名)を作成しgasSaveをスタブ化した上で、かんたき/訪問看護それぞれの自動作成をエラーなく実行→介護側に訪看コードが出ない・看護側に訪介/リーダーコードが出ないことを確認、全体シフトで結合表示・配置番号(通介/通看)が看護師1名を最後の枠として正しく予約表示されることを確認、3対1判定の新数式(need-1)を直接計算し曜日ごとの必要数と一致することを確認、拠点フォームの表示切替(kantaki/houkan/shoutakiそれぞれ)とkibouDaysKaigo/kibouDaysNurseの保存・再読込を確認、kibou.htmlのmaxDays()が看多機で職種により4日/6日を正しく切り替え、houkan拠点では従来通り単一値を返すことを確認。houkan/shoutaki拠点は表示・生成ロジックとも無改修(既存の2択viewMode・単一kibouDaysのまま)。テスト後の状態はクリアし、実データ(gasLoad())への影響なし' },
@@ -1102,6 +1159,8 @@ const D1_API_KEY = 'f7c1128a02cc5027d369a76cf2e1060a991e88bb17f77196';
 const D1_PUNCHES_URL = 'https://shift-app-worker.tetsuya-nakamura-y.workers.dev/api/punches';
 // 所定労働時間・実労働時間・残業時間・有給取得日数の集計専用エンドポイント(かえりえポータルが読み取り専用で参照する)
 const D1_WORK_SUMMARY_URL = 'https://shift-app-worker.tetsuya-nakamura-y.workers.dev/api/work-summary';
+// 修正依頼(不具合報告・改善依頼)の送り先。Worker経由でD1に残し、Apps Script→スプレッドシートへも追記される
+const D1_FEEDBACK_URL = 'https://shift-app-worker.tetsuya-nakamura-y.workers.dev/api/feedback';
 
 /* ================= 状態 ================= */
 let state = {
@@ -4538,6 +4597,116 @@ function closePicker(){
   pickerTarget = null;
 }
 
+/* ================= 修正依頼(不具合報告・改善依頼) =================
+   ヘッダーの「修正依頼」から送る。ログインの仕組みが無いため、送る人は名前と所属を自分で入力する
+   (一度入力すると、この端末に覚えておく)。送信先はWorker(/api/feedback) → D1に必ず保存+スプレッドシートへ追記。 */
+const FB_KINDS = ['不具合', '修正依頼', '要望', '質問'];
+const FB_SCREENS = ['シフト表', '職員', '拠点', '勤怠', '設定', '希望休ページ', '打刻ページ', 'その他'];
+const FB_VIEW_TO_SCREEN = { shift: 'シフト表', staff: '職員', fac: '拠点', kintai: '勤怠', settings: '設定' };
+const FB_WHO_KEY = 'kaerie_shift_app_feedback_who';
+// 閉じても入力途中の内容が消えないよう、画面を閉じても保持する
+// name/facility は入力するまで null(=この端末に覚えている値か、開いている拠点名を使う)
+const fbForm = { kind: '修正依頼', screen: '', body: '', name: null, facility: null, sending: false };
+
+function fbLoadWho(){
+  try{ return JSON.parse(localStorage.getItem(FB_WHO_KEY) || '{}') || {}; }catch(e){ return {}; }
+}
+function fbSaveWho(name, facility){
+  try{ localStorage.setItem(FB_WHO_KEY, JSON.stringify({ name, facility })); }catch(e){ /* 保存できなくても送信は続ける */ }
+}
+function fbRenderKinds(){
+  const box = document.getElementById('fbKinds');
+  box.innerHTML = '';
+  FB_KINDS.forEach(k => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = k;
+    b.className = fbForm.kind === k ? 'on' : '';
+    b.setAttribute('aria-pressed', fbForm.kind === k ? 'true' : 'false');
+    b.addEventListener('click', () => { fbForm.kind = k; fbRenderKinds(); });
+    box.appendChild(b);
+  });
+}
+function openFeedback(){
+  const sel = document.getElementById('fbScreen');
+  // 開いている画面を、「どの画面のことですか」の初期値にする
+  if(!fbForm.screen){
+    const active = document.querySelector('nav.tabs button.active');
+    fbForm.screen = (active && FB_VIEW_TO_SCREEN[active.dataset.view]) || '';
+  }
+  sel.innerHTML = '<option value="">(選んでください)</option>' +
+    FB_SCREENS.map(s => `<option${s === fbForm.screen ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('');
+  document.getElementById('fbBody').value = fbForm.body;
+  const who = fbLoadWho();
+  const fac = currentFacility();
+  document.getElementById('fbName').value = fbForm.name !== null ? fbForm.name : (who.name || '');
+  document.getElementById('fbFacility').value = fbForm.facility !== null ? fbForm.facility : (who.facility || (fac ? fac.name : ''));
+  document.getElementById('fbErr').textContent = '';
+  fbRenderKinds();
+  document.getElementById('fbSend').disabled = fbForm.sending;
+  document.getElementById('fbBg').classList.add('show');
+  document.getElementById('fbSheet').classList.add('show');
+  document.getElementById('fbBody').focus();
+}
+function closeFeedback(){
+  document.getElementById('fbBg').classList.remove('show');
+  document.getElementById('fbSheet').classList.remove('show');
+}
+async function sendFeedback(){
+  if(fbForm.sending) return;
+  const err = document.getElementById('fbErr');
+  const body = document.getElementById('fbBody').value.trim();
+  const name = document.getElementById('fbName').value.trim();
+  const facility = document.getElementById('fbFacility').value.trim();
+  if(body.length < 3){ err.textContent = '内容を入力してください'; return; }
+  if(!name){ err.textContent = 'お名前を入力してください'; return; }
+  if(!facility){ err.textContent = '所属を入力してください'; return; }
+  err.textContent = '';
+  fbForm.sending = true;
+  const btn = document.getElementById('fbSend');
+  btn.disabled = true;
+  btn.textContent = '送信しています…';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  try{
+    const res = await fetch(D1_FEEDBACK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': D1_API_KEY },
+      body: JSON.stringify({ kind: fbForm.kind, screen: fbForm.screen, body, name, facility }),
+      signal: ctl.signal,
+    });
+    const j = await res.json().catch(() => null);
+    if(!res.ok || !j || !j.ok){
+      err.textContent = (j && j.error) || '送信できませんでした。時間をおいてもう一度送ってください';
+      return;
+    }
+    fbSaveWho(name, facility);
+    fbForm.body = ''; fbForm.screen = ''; fbForm.name = null; fbForm.facility = null;
+    closeFeedback();
+    toast(`送信しました(受付番号 ${j.id})`);
+  }catch(e){
+    err.textContent = '通信できませんでした。時間をおいてもう一度送ってください(入力した内容はそのまま残っています)';
+  }finally{
+    clearTimeout(timer);
+    fbForm.sending = false;
+    btn.disabled = false;
+    btn.textContent = '送信する';
+  }
+}
+function initFeedback(){
+  document.getElementById('btnFeedback').addEventListener('click', openFeedback);
+  document.getElementById('fbClose').addEventListener('click', closeFeedback);
+  document.getElementById('fbBg').addEventListener('click', closeFeedback);
+  document.getElementById('fbSend').addEventListener('click', sendFeedback);
+  document.getElementById('fbScreen').addEventListener('change', e => { fbForm.screen = e.target.value; });
+  document.getElementById('fbBody').addEventListener('input', e => { fbForm.body = e.target.value; });
+  document.getElementById('fbName').addEventListener('input', e => { fbForm.name = e.target.value; });
+  document.getElementById('fbFacility').addEventListener('input', e => { fbForm.facility = e.target.value; });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && document.getElementById('fbSheet').classList.contains('show')) closeFeedback();
+  });
+}
+
 // オンコール担当の選択(その日勤務している看護師から選ぶ)
 function openOncallPicker(day){
   const g = grid();
@@ -4703,6 +4872,7 @@ function bindEvents(){
 
   // ボトムシート
   document.getElementById('sheetBg').addEventListener('click', closePicker);
+  initFeedback();
 
   // 希望休・有給の入力カード
   document.getElementById('wishStaff').addEventListener('change', renderWishDays);
