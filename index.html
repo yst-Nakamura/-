@@ -1892,7 +1892,8 @@ const RECHECK_MONTHS = 3;
 function monthParserVersion(monthEntry) {
   const arr = Object.values((monthEntry && monthEntry.users) || {});
   if (!arr.length) return PARSER_VERSION; // 利用者0名は判定不能なので警告しない
-  return arr.reduce((mx, u) => Math.max(mx, (u && u._pv) || 0), 0);
+  // 一番古い利用者の版で判定する（古い取り込みの月に後の請求を足しても「要再取込」を消さないため）
+  return arr.reduce((mn, u) => Math.min(mn, (u && u._pv) || 0), Infinity);
 }
 
 // 指定月が「要再取込」か。直近3ヶ月以外は対象外
@@ -2331,6 +2332,45 @@ function loadUKEFiles(files) {
   });
 }
 
+// 取り込んだ利用者から、集計の対象外（短期利用だけの人など）を除く
+// houmon: baseCode が未マッチでも実績行があれば有効利用者として扱い、userSvcType を既定値にそろえる
+function filterParsedUsers(users, isHoumon) {
+  return Object.fromEntries(
+    Object.entries(users).filter(([, u]) => {
+      if (isHoumon) {
+        if (u.baseCode !== null) return true;
+        if (u.items.length > 0 || u.totalRec > 0) {
+          if (!['kaigo', 'shien'].includes(u.userSvcType)) u.userSvcType = 'kaigo';
+          return true;
+        }
+        return false;
+      }
+      return u.baseCode !== null;
+    })
+  );
+}
+
+// 取込版数と請求月（そのデータが入っていた CSV の対象月）を刻む。
+// 請求月は「同じ月・同じ利用者は、後の請求を優先する」の判定に使う
+function stampUsers(users, claimYm) {
+  Object.values(users).forEach(u => { u._pv = PARSER_VERSION; u._claimYm = claimYm; });
+}
+
+// その月の CSV を取り込んだときの合成。
+// 後の請求月の CSV で反映した月遅れ請求・再請求の分は残す（同じ利用者ならそちらを優先する）
+function mergeOwnMonth(existing, own, ym) {
+  const out = { ...own };
+  Object.values((existing && existing.users) || {}).forEach(u => {
+    if (u && u.userId && u._claimYm && u._claimYm > ym) out[u.userId] = u;
+  });
+  return out;
+}
+
+function hasTerminalItem(bucket) {
+  return !!bucket && Object.values(bucket.users).some(u =>
+    (u.items || []).some(i => i.name && i.name.includes('ターミナルケア加算')));
+}
+
 function parseCSV(text, facilityServiceType) {
   facilityServiceType = facilityServiceType || 'kango';
   const isShotaki = facilityServiceType === 'shotaki';
@@ -2350,26 +2390,31 @@ function parseCSV(text, facilityServiceType) {
   const header = lines[0].split(',');
   const ymRaw = (header[2] || '').trim();
   if (!ymRaw.match(/^\d{6}$/)) { alert('CSVのヘッダー形式が認識できません'); return; }
-  const ym = ymRaw;
+  const ym = ymRaw;                 // 請求月（CSV の対象月）
   const label = ymLabel(ym);
-  const users = {};
-  const skipShortTerm = {}; // userId -> 短期セクション中フラグ（看多機のみ使用）
+  const facId = currentFacilityId;  // 保存中に別の事業所へ切り替えても、この事業所に保存する
+
+  // 行をサービス提供月（行の年月）ごとに振り分ける。
+  // 対象月より前の行は、月遅れ請求（その月の請求を止めていた分）や、返戻・過誤のやり直しの再請求。
+  const byMonth = {};
+  const bucketOf = m => byMonth[m] || (byMonth[m] = { users: {}, skipShortTerm: {} });
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(',');
     if (cols.length < 12) continue;
     const rowYear = (cols[2] || '').trim();
     const rowMonth = (cols[3] || '').trim().padStart(2, '0');
     const rowYm = rowYear + rowMonth;
-    if (rowYm.length === 6 && rowYm !== ym) continue;
     const svcType = cols[4], userId = cols[5], rowType = cols[7];
     const itemName = cols[9];
     const tanka = parseInt(cols[10]) || 0, kaisu = parseInt(cols[11]) || 0;
     const goukei = parseInt(cols[12]) || 0;
     if (!userId) continue;
 
-    // 小多機: 短期利用（svcType 34/35）は総数から除外するためスキップ
+    // 短期利用（看多機 37／小多機 34・35）は総数から除外するためスキップ
     if (shortTermCodes.has(svcType)) continue;
 
+    const bucket = bucketOf(/^\d{6}$/.test(rowYm) ? rowYm : ym);
+    const users = bucket.users, skipShortTerm = bucket.skipShortTerm;
     if (!users[userId]) users[userId] = {
       userId, items: [], baseCode: null, totalRec: 0, insuranceTotal: 0,
       // 小多機: '32'=要介護 '33'=要支援(予防)。看多機は常に'36'
@@ -2409,44 +2454,75 @@ function parseCSV(text, facilityServiceType) {
     }
   }
 
-  // 短期看護小規模のみの利用者（baseCodeなし）を除外して通常利用者だけ集計
-  // houmon: baseCodeが未マッチでもアイテムあれば有効利用者として扱い、userSvcTypeをデフォルト設定
-  const filteredUsers = Object.fromEntries(
-    Object.entries(users).filter(([, u]) => {
-      if (isHoumon) {
-        if (u.baseCode !== null) return true;
-        // baseCodeなしでも実績行があれば採用し、userSvcTypeを正規化
-        if (u.items.length > 0 || u.totalRec > 0) {
-          if (!['kaigo', 'shien'].includes(u.userSvcType)) u.userSvcType = 'kaigo';
-          return true;
-        }
-        return false;
-      }
-      return u.baseCode !== null;
-    })
-  );
+  const ctx = getFacCtx(facId);
 
-  const ctx = getFacCtx(currentFacilityId);
-  ctx.monthData[ym] = { ym, label, users: filteredUsers };
+  // 対象月：その月の分で置き換える（後の請求月で反映済みの分は残す）
+  const own = filterParsedUsers((byMonth[ym] || { users: {} }).users, isHoumon);
+  stampUsers(own, ym);
+  ctx.monthData[ym] = { ym, label, users: mergeOwnMonth(ctx.monthData[ym], own, ym) };
 
-  // ターミナルケア加算を自動検出して記録
-  const hasTerminal = Object.values(users).some(u =>
-    (u.items || []).some(i => i.name && i.name.includes('ターミナルケア加算'))
-  );
-  if (hasTerminal && !ctx.terminalEntries.find(t => t.ym === ym)) {
-    ctx.terminalEntries.push({ ym, label: ymLabel(ym) });
+  // 過去月：ダッシュボードにその月があるときだけ、後の請求として反映する
+  const reflected = [], skipped = [], terminalYms = [];
+  if (hasTerminalItem(byMonth[ym])) terminalYms.push(ym);
+  Object.keys(byMonth).filter(m => m !== ym).sort().forEach(m => {
+    const late = filterParsedUsers(byMonth[m].users, isHoumon);
+    const ids = Object.keys(late);
+    if (!ids.length) return;
+    // ターミナルケア加算は本来のサービス月で記録する（判定に使う直近12ヶ月の分だけ）
+    if (m < ym && m >= addMonths(ym, -12) && hasTerminalItem(byMonth[m])) terminalYms.push(m);
+    if (m > ym || !ctx.monthData[m]) { skipped.push({ ym: m, count: ids.length }); return; }
+    stampUsers(late, ym);
+    const cur = ctx.monthData[m].users;
+    let added = 0, replaced = 0;
+    ids.forEach(id => {
+      const ex = cur[id];
+      if (ex && ex._claimYm && ex._claimYm > ym) return; // もっと後の請求で反映済みなら、そちらを優先
+      if (ex) replaced++; else added++;
+      cur[id] = late[id];                                  // 後の請求で置き換える
+    });
+    if (added || replaced) reflected.push({ ym: m, added, replaced });
+  });
+
+  // ターミナルケア加算の自動記録
+  const terminalAdded = [];
+  terminalYms.forEach(t => {
+    if (!ctx.terminalEntries.find(e => e.ym === t)) {
+      ctx.terminalEntries.push({ ym: t, label: ymLabel(t) });
+      terminalAdded.push(t);
+    }
+  });
+  if (terminalAdded.length) {
     ctx.terminalEntries.sort((a, b) => a.ym.localeCompare(b.ym));
     if (hasGasUrl()) {
-      gasPost({ action: 'saveTerminal', facilityId: currentFacilityId, entries: ctx.terminalEntries })
-        .catch(e => console.error('saveTerminal error:', e));
+      queueGasJob(() => gasPost({ action: 'saveTerminal', facilityId: facId, entries: ctx.terminalEntries })
+        .catch(e => console.error('saveTerminal error:', e)));
     }
   }
 
-  // 取り込んだパーサ版数を各利用者に刻む（古い取り込みの検出に使う）
-  Object.values(filteredUsers).forEach(u => { u._pv = PARSER_VERSION; });
-  saveMonthlyDataToGas(ym, label, Object.values(filteredUsers));
+  saveMonthsToGas(facId, [ym, ...reflected.map(r => r.ym)]);
   renderFacilityAll();
   setActiveTab(ym);
+
+  // 過去月の請求があったときは、どの月に何を反映したかを知らせる
+  const terminalPast = terminalAdded.filter(t => t !== ym);
+  if (reflected.length || skipped.length || terminalPast.length) {
+    const msg = [`${label}のCSVに、過去の月の請求（月遅れ請求・再請求）が含まれていました。`];
+    if (reflected.length) {
+      msg.push('', '■ 反映した月');
+      reflected.forEach(r => msg.push(`・${ymLabel(r.ym)}：` +
+        [r.added ? `追加 ${r.added}名` : '', r.replaced ? `置き換え ${r.replaced}名` : ''].filter(Boolean).join('・')));
+    }
+    if (skipped.length) {
+      msg.push('', '■ 反映しなかった月（ダッシュボードにその月のデータがないため）');
+      skipped.forEach(s => msg.push(`・${ymLabel(s.ym)}：${s.count}名`));
+      msg.push('その月のCSVを取り込んだあとに、このCSVをもう一度取り込むと反映されます。');
+    }
+    if (terminalPast.length) {
+      msg.push('', '■ ターミナルケア加算を記録した月');
+      terminalPast.forEach(t => msg.push(`・${ymLabel(t)}`));
+    }
+    alert(msg.join('\n'));
+  }
 }
 
 function parseUKE(text) {
@@ -2547,29 +2623,59 @@ function _ukeCodeToAddon(code) {
   return null;
 }
 
-async function saveMonthlyDataToGas(ym, label, usersArr) {
-  if (!hasGasUrl()) return;
+// 月次データなどの GAS への保存は、1件ずつ順番に送る。
+// 同じ月の保存が同時に届くと、GAS 側（既存行を消してから追記）で行が重複・欠落するおそれがあるため
+let gasJobChain = Promise.resolve();
+function queueGasJob(job) {
+  const p = gasJobChain.then(job, job);
+  gasJobChain = p.catch(() => {});
+  return p;
+}
+
+// 1か月分を GAS に保存する。結果は 'ok' / { rejected: 理由 } / 'unknown'（結果を受け取れなかった）
+async function postMonthlyData(facId, ym, label, usersArr) {
   try {
     const res = await gasPost({
       action: 'saveMonthlyData',
-      facilityId: currentFacilityId,
+      facilityId: facId,
       ym, label,
       users: usersArr,
       // GAS はこれ（または利用者の _pv）が無い保存を「古い版のダッシュボード」として断る
       parserVersion: PARSER_VERSION,
     });
     if (!res || res.success === false || res.error) {
-      alert(`${ymLabel(ym)}のデータを本体（GAS）に保存できませんでした。\n\n`
-        + ((res && (res.message || res.error)) || '理由が返ってきませんでした。')
-        + '\n\n画面を再読み込み（Ctrl+F5）してから、もう一度CSVを取り込んでください。');
+      return { rejected: (res && (res.message || res.error)) || '理由が返ってきませんでした。' };
     }
-    renderDashboard();
-  } catch(e) {
+    return 'ok';
+  } catch (e) {
     // GAS は保存を終えたあと、結果を渡す段階で失敗することがあるため「失敗した」とは言い切れない
     console.error('GAS保存エラー:', e);
-    alert(`${ymLabel(ym)}のデータを本体（GAS）に保存できたか確認できませんでした（通信エラー）。\n\n`
-      + '少し待ってから画面を再読み込みし、月の一覧に反映されていなければ、もう一度CSVを取り込んでください。');
+    return 'unknown';
   }
+}
+
+// 指定した月を順番に保存する。送る内容は、送る直前の画面上のデータ（後から反映した分も含む）
+function saveMonthsToGas(facId, yms) {
+  if (!hasGasUrl()) return;
+  queueGasJob(async () => {
+    const rejected = [], unknown = [];
+    for (const m of [...new Set(yms)]) {
+      const md = facilityData[facId] && facilityData[facId].monthData[m];
+      if (!md) continue;
+      const r = await postMonthlyData(facId, m, md.label || ymLabel(m), Object.values(md.users));
+      if (r === 'unknown') unknown.push(m);
+      else if (r !== 'ok') rejected.push(`${ymLabel(m)}：${r.rejected}`);
+    }
+    renderDashboard();
+    if (rejected.length) {
+      alert('次の月のデータを本体（GAS）に保存できませんでした。\n\n' + rejected.join('\n')
+        + '\n\n画面を再読み込み（Ctrl+F5）してから、もう一度CSVを取り込んでください。');
+    }
+    if (unknown.length) {
+      alert(unknown.map(ymLabel).join('・') + 'のデータを本体（GAS）に保存できたか確認できませんでした（通信エラー）。\n\n'
+        + '少し待ってから画面を再読み込みし、月の一覧に反映されていなければ、もう一度CSVを取り込んでください。');
+    }
+  });
 }
 
 // ============================================================
@@ -3047,7 +3153,7 @@ function _renderTabContent(ym) {
       </div>
       <div class="section">
         <h2>利用者別 加算明細（${data.label}）</h2>
-        ${renderUserGrid(users)}
+        ${renderUserGrid(users, data.ym)}
       </div>
     </div>`;
 }
@@ -3460,8 +3566,12 @@ function renderAddonTable(users, total) {
     }).join('')}</tbody></table>`;
 }
 
-function renderUserGrid(users) {
+function renderUserGrid(users, monthYm) {
   return `<div class="user-grid">${users.map(u => {
+    // 後の月の CSV で請求された分（月遅れ請求・再請求）には印を付ける
+    const late = monthYm && u._claimYm && u._claimYm !== monthYm
+      ? `<span style="display:inline-block;margin-left:6px;padding:0 6px;border-radius:3px;font-size:10px;font-weight:bold;background:#ebf8ff;color:#2b6cb0;border:1px solid #90cdf4" title="この月の分を、後の月のCSVで請求（月遅れ請求・再請求）">${ymLabel(u._claimYm)}請求分</span>`
+      : '';
     const lv = getLevel(u.baseCode);
     const lvColor = (lv===4||lv===5)?'#c53030':lv===3?'#d69e2e':'#2d3748';
     const tags = (u.items || []).map(i => {
@@ -3473,7 +3583,7 @@ function renderUserGrid(users) {
       return `<span class="addon-tag ${cls}">${short}</span>`;
     }).join('');
     return `<div class="user-card">
-      <div class="uid">ID: ${u.userId}</div>
+      <div class="uid">ID: ${u.userId}${late}</div>
       <div style="font-weight:bold;color:${lvColor};font-size:13px;margin-top:3px">要介護${lv||'?'}</div>
       <div class="addons">${tags}</div>
       <div class="total">${(u.totalRec||0).toLocaleString()} 円</div>
@@ -3989,6 +4099,16 @@ function renderAddonChecklist(users) {
 // 修正ログモーダル
 // ============================================================
 const CHANGELOG_DATA = [
+  {
+    version: 'v1.6.31', date: '2026-11-20', label: '新機能',
+    labelColor: '#276749', labelBg: '#c6f6d5',
+    items: [
+      { tag: '新機能', tagColor: '#276749', tagBg: '#c6f6d5', text: 'CSVに含まれる過去の月の請求（月遅れ請求・返戻や過誤の再請求）を、本来のサービス月のデータに反映するようにした。例：4月の請求を止めていて6月に4月分を請求した場合、6月のCSVを取り込むと4月のデータにその利用者が追加される。同じ月・同じ利用者は後の請求の内容で置き換える。ダッシュボードにその月のデータが無い場合は反映せず、取込後にその旨を表示する' },
+      { tag: '改善', tagColor: '#2b6cb0', tagBg: '#bee3f8', text: '後の月のCSVで反映した利用者には「○年○月請求分」の印を表示する。あとでその月のCSVを取り込み直しても、後から反映した分は消えない' },
+      { tag: 'バグ修正', tagColor: '#9b2c2c', tagBg: '#fed7d7', text: 'ターミナルケア加算が再請求された場合に、本来のサービス月で自動記録されるようにした（これまでは記録されず、手入力が必要だった）' },
+      { tag: '改善', tagColor: '#2b6cb0', tagBg: '#bee3f8', text: '複数のCSVを同時に取り込んだときに、本体（GAS）への保存が同時に重ならないよう、1件ずつ順番に送るようにした' },
+    ]
+  },
   {
     version: 'v1.6.30', date: '2026-10-06', label: '改善',
     labelColor: '#2b6cb0', labelBg: '#bee3f8',
