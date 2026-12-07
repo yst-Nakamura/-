@@ -1001,7 +1001,11 @@ function _applyRawData(raw) {
     serviceType: ['kango','shotaki','houmon'].includes(String(f.serviceType)) ? String(f.serviceType) : null
   }));
   newFacilities.forEach(f => {
-    if (f.serviceType === 'shotaki' || f.serviceType === 'houmon') {
+    // GAS に種別が書いてあれば、それを正としてこのブラウザの記録も合わせる。
+    // 以前は「看多機」のときにブラウザの記録を消していなかったため、一度「訪問看護」などに
+    // 変えてから看多機に戻した事業所が、その間に開いた人のブラウザだけ古い種別のまま残っていた。
+    // GAS に種別が無い古い事業所だけ、ブラウザの記録（無ければ看多機）を使う
+    if (f.serviceType) {
       setFacServiceType(f.id, f.serviceType, true);
     } else {
       f.serviceType = getFacServiceType(f.id);
@@ -4099,6 +4103,13 @@ function renderAddonChecklist(users) {
 // 修正ログモーダル
 // ============================================================
 const CHANGELOG_DATA = [
+  {
+    version: 'v1.6.32', date: '2026-12-07', label: 'バグ修正',
+    labelColor: '#9b2c2c', labelBg: '#fed7d7',
+    items: [
+      { tag: 'バグ修正', tagColor: '#9b2c2c', tagBg: '#fed7d7', text: '事業所の種別を「訪問看護」などに変えてから「看多機」に戻したとき、その間にダッシュボードを開いた人のブラウザだけ古い種別のまま表示される問題を修正。本体（GAS）に記録された種別を正として、開くたびにブラウザの記録を合わせるようにした' },
+    ]
+  },
   {
     version: 'v1.6.31', date: '2026-11-20', label: '新機能',
     labelColor: '#276749', labelBg: '#c6f6d5',
