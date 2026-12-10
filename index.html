@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>看護小規模多機能型居宅介護 加算管理ダッシュボード</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -325,6 +326,37 @@ input[type=file] { display: none; }
 .svc-tab-btn:hover { background: #e2e8f0; color: #4a5568; }
 .svc-tab-btn.active { background: white; color: #1a365d; border-bottom: 3px solid #2b6cb0; }
 .svc-tab-btn.disabled-tab { opacity: .5; cursor: not-allowed; }
+
+/* ===== スマホ幅（768px 未満） ===== */
+/* 左の欄（事業所種別・月次データ・ターミナル）を上に、本文を下に縦に並べ、画面全体を縦にスクロールする */
+@media (max-width: 767px) {
+  header { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 6px; }
+  .header-title { width: 100%; }
+  .top-nav { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .facility-selector { flex: 1 1 100%; order: -1; }
+  .facility-selector input, .facility-selector input:focus { width: 100%; }
+
+  #page-dashboard { padding: 12px !important; }
+  .dash-table-wrap { overflow-x: auto; }
+  .dash-table td:first-child, .dash-table th:first-child { min-width: 9em; }
+  .service-type-tabs { gap: 2px; }
+  .svc-tab-btn { flex: 1; padding: 10px 6px; font-size: 13px; }
+
+  /* 上の帯も一緒に流れるよう、画面の高さに固定せずページ全体をスクロールする */
+  #app { height: auto; min-height: 100vh; }
+  header { position: static; }
+  #page-facility { overflow: visible; }
+  .facility-breadcrumb { flex-wrap: wrap; padding: 10px 12px; }
+  .fac-detail-actions { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .facility-body { flex-direction: column; overflow: visible; flex: none; }
+  .sidebar { width: auto; overflow: visible; }
+  .main { overflow: visible; padding: 12px; }
+  .section { overflow-x: auto; }
+  /* 加算の表：名前の列が1文字ずつ折れないよう幅を確保し、入りきらない分は表の中で横にスクロール */
+  .addon-table th, .addon-table td { padding: 8px 6px; }
+  .addon-table td:first-child, .addon-table th:first-child { min-width: 10em; }
+  .bar { min-width: 48px; }
+}
 </style>
 </head>
 <body>
@@ -4103,6 +4135,13 @@ function renderAddonChecklist(users) {
 // 修正ログモーダル
 // ============================================================
 const CHANGELOG_DATA = [
+  {
+    version: 'v1.6.33', date: '2026-12-10', label: '改善',
+    labelColor: '#2b6cb0', labelBg: '#bee3f8',
+    items: [
+      { tag: '改善', tagColor: '#2b6cb0', tagBg: '#bee3f8', text: 'スマホで事業所の詳細画面を開くと、右側（登録利用者数・看護体制強化加算の表など）が画面の外に切れていた問題を修正。スマホでは左のメニュー（事業所種別・CSV取込・ターミナルケア）を上に、本文を下に縦に並べ、上のボタンも折り返して表示するようにした' },
+    ]
+  },
   {
     version: 'v1.6.32', date: '2026-12-07', label: 'バグ修正',
     labelColor: '#9b2c2c', labelBg: '#fed7d7',
