@@ -1039,6 +1039,7 @@ table.kintai-detail-table input[type="time"],table.kintai-detail-table input[typ
 /* ================= 修正ログ =================
    コードを変更したら必ずここに1行追加すること */
 const CHANGELOG_DATA = [
+  { version: 'v1.56.0', date: '2026-12-15', label: 'バグ修正', text: '「職員を追加・削除して保存したのに、閉じて開き直したら消えていた」(東灘訪看の管理者からの報告、2026-12-15)への対応。原因は2つ。①職員タブの「保存」・削除は、この端末のブラウザの中にしか残らず、クラウド(スプレッドシート)に上がるのは「新しい職員を追加したとき」「一時保存を押したとき」などだけだった(職員の変更・退職者の削除だけでは上がらない)。②クラウドへの保存は全拠点ぶんを丸ごと上書きする作りで、開きっぱなしの古い画面から保存すると、別の拠点の管理者が先に保存した内容を古い内容で消してしまった(コード.gsにも順番待ちが無く、同時に保存すると中身が混ざる恐れがあった)。**直したこと**: (1)編集が止まって4秒たつと、自動でクラウドに保存する(職員の保存・削除・シフトのマス・設定など、すべて)。失敗したときは30秒後に最大3回やり直し、直らなければ「保存に失敗しました。変更はこの端末に残っています」と出す。未保存のまま画面を閉じようとすると確認が出る。(2)保存の直前にクラウドの最新を読み直し、「自分が変えた拠点」だけを自分の内容にして、ほかの拠点はクラウドの最新のまま保存する(拠点ごとの内容の指紋を端末に覚えて、最後にクラウドと合わせた時点と比べる)。保存中にさらに編集した分は、取りこぼさず次の保存で送る。クラウドの内容が途中で欠けて見えるとき(読み込みの途中など)は、保存を見送って自動でやり直す。同じ拠点を2人が同時に直したときだけは、あとから保存した人の内容になる。(3)画面を10分以上開いたままにして戻ってきたときは、未保存の変更が無ければ最新を自動で読み直す。(4)コード.gs: 保存と読み込みを1つずつ順番に行う(LockService。再デプロイが必要。デプロイ後は`?action=ping`の答えに version:lock-20261215 が出る)。ブラウザ上で、試験用のクラウド(スプレッドシートと同じ動きの試験用サーバー)を使い、自動保存・他拠点の変更を消さないこと・欠けたクラウドで保存を見送ること・保存中の編集の取りこぼし無し・更新直後の端末(記録なし)での保存・拠点の削除を確認済み' },
   { version: 'v1.55.0', date: '2026-10-15', label: '新機能', text: 'ヘッダーに「修正依頼」ボタンを追加。不具合・修正依頼・要望・質問を、種類・画面・内容・お名前・所属を入力して送れるようにした(かえりえポータルの「修正依頼・質問を送る」と同じ仕組み)。ログインの仕組みが無いため、お名前と所属は自分で入力する(一度入力するとこの端末に覚える。所属の初期値は開いている拠点名)。「どの画面のことですか」は開いているタブが初期値。内容の欄には「利用者さんの氏名など個人が分かる情報は書かないでください」の注意書きを表示。送った内容は①shift-app-workerの新設`/api/feedback`でD1の`feedback`表に必ず保存、②Apps Script(シフト作成アプリ専用の新規スクリプト)経由でスプレッドシートの「修正依頼」タブへ追記(列: 受付番号・受付日時・社員番号・名前・所属・役職・種類・画面・内容・端末。社員番号・役職は空欄)。スプレッドシートへ送れなかった分は未送信(synced=0)として残り、毎朝10:00のcronか次の送信成功時に送り直す(受付番号で二重追記を防止)。1時間に30件を超える受付は止める連投対策あり。`/api/shifts`のPOSTとは別の入口にしてあるため、シフトの確定状態には影響しない。本番の設定(D1の表の追加・Workerのデプロイ・Apps Scriptの公開・合言葉と送り先URLの登録)は完了済みで、本番Workerに試験の依頼を1件送り、スプレッドシートまで届くこと(synced=1)を確認済み' },
   { version: 'v1.54.0', date: '2026-09-17', label: 'バグ修正', text: '設定タブの「マニュアルを開く」リンクを修正。v1.53.0で追加したマニュアルはClaudeの「ドキュメント」機能で作っていたため、開くのにClaudeアカウントへのログインが必要になってしまっていた(ユーザーからの報告で発覚)。同じ内容をHTMLの単体ページ(Artifact)として作り直し、ログイン不要で開けるリンクに差し替えた。あわせて拠点管理者・職員が読みやすいよう、目次つき・折りたたみ式FAQ・Coastal Morningパレット準拠のデザインに調整' },
   { version: 'v1.53.0', date: '2026-09-17', label: '改善', text: '設定タブに「使い方・初期設定マニュアル」カードを追加。拠点管理者・職員向けに、拠点/職員の初期登録から、シフト自動作成、看多機のかんたき/訪問看護の分けて作成する運用(v1.52.0)、希望休の提出方法、勤怠(予定・実績・残業・法定上限)の見方までをまとめたマニュアルを別途作成し、そのリンクを「マニュアルを開く」ボタンから開けるようにした。コード変更はリンク追加のみ' },
@@ -1177,6 +1178,10 @@ let state = {
 let currentFacId = null;
 let currentYm = defaultYm();  // 'YYYYMM'
 let dirty = false;
+// 保存のしくみ(v1.56.0)で使う。詳しくは「GAS連携」の節
+let syncBaseline = {};   // 拠点ID -> 最後にクラウドと合わせた時点の、その拠点の内容の指紋
+let editRev = 0;         // 編集のたびに増える(保存している間に編集したかを見分ける)
+let saveBusy = false, saveAgain = false, saveRetry = 0, lastSyncAt = 0;
 let editingStaffId = null;
 let editingFacId = null;
 let pickerTarget = null; // {staffId, day}
@@ -1566,8 +1571,14 @@ function toast(msg){
 }
 function markDirty(){
   dirty = true;
+  editRev++;
   saveLocal();
   updateDirtyDot();
+  // 編集が止まって数秒たったら、自動でクラウド(スプレッドシート)にも保存する
+  clearTimeout(window.__autoSaveTimer);
+  if(state.gasUrl){
+    window.__autoSaveTimer = setTimeout(() => { if(dirty) gasSave(true); }, 4000);
+  }
 }
 function updateDirtyDot(){
   document.getElementById('dirtyDot').innerHTML = dirty && state.gasUrl ? '<span class="dirty-dot"></span>' : '';
@@ -1581,6 +1592,7 @@ function saveLocal(){
       shifts: state.shifts, wishes: state.wishes, oncalls: state.oncalls,
       confirmed: state.confirmed, punches: state.punches, gasUrl: state.gasUrl,
       currentFacId, currentYm,
+      baseline: syncBaseline, // 拠点ごとに「最後にクラウドと合わせた時点の内容の指紋」(自分が変えた拠点だけを保存するため)
       dirty, // 未保存(クラウド未反映)かどうかを端末をまたいでも判定できるよう保存する
     }));
   }catch(e){ /* 容量超過など */ }
@@ -1598,6 +1610,7 @@ function loadLocal(){
     state.confirmed = d.confirmed || {};
     state.punches = d.punches || {};
     state.gasUrl = d.gasUrl || '';
+    syncBaseline = (d.baseline && typeof d.baseline === 'object') ? d.baseline : {};
     currentFacId = d.currentFacId || null;
     if(d.currentYm) currentYm = d.currentYm;
     dirty = !!d.dirty;
@@ -3756,13 +3769,99 @@ function renderSettings(){
 }
 
 /* ================= GAS連携 ================= */
-async function gasLoad(){
-  if(!state.gasUrl){ toast('設定タブでGASのURLを入力してください'); return; }
-  toast('クラウドから読み込み中…');
+/* ---- 保存のしくみ(v1.56.0) ----
+   保存は「全拠点ぶんを丸ごと上書き」になる。開きっぱなしの古い画面から保存すると、
+   ほかの拠点の管理者が先に保存した内容を、古い内容で消してしまう。
+   そこで保存の直前にクラウドの最新を読み直し、「自分が変えた拠点」だけを自分の内容にして、
+   ほかの拠点はクラウドの最新のまま保存する。(同じ拠点を2人が同時に直したときは、あとから保存した人の内容になる) */
+function canonJson(v){
+  if(Array.isArray(v)) return '[' + v.map(canonJson).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonJson(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function hashText(s){ // 53bitの簡易ハッシュ(cyrb53)
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for(let i = 0; i < s.length; i++){
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+// 1つの拠点に属する内容(拠点・職員・シフト・希望休・オンコール・確定・打刻)を取り出す
+function facSlice(src, facId){
+  const pick = obj => {
+    const o = {};
+    Object.keys(obj || {}).forEach(k => { if(k.indexOf(facId + '_') === 0) o[k] = obj[k]; });
+    return o;
+  };
+  return {
+    facility: (src.facilities || []).find(f => f.id === facId) || null,
+    staff: (src.staff || []).filter(s => s.facilityId === facId),
+    shifts: pick(src.shifts), wishes: pick(src.wishes), oncalls: pick(src.oncalls),
+    confirmed: pick(src.confirmed), punches: pick(src.punches),
+  };
+}
+function sliceHash(src, facId){ return hashText(canonJson(facSlice(src, facId))); }
+function baselineFrom(src){
+  const b = {};
+  (src.facilities || []).forEach(f => { b[f.id] = sliceHash(src, f.id); });
+  return b;
+}
+async function fetchCloud(){
+  const res = await fetch(state.gasUrl + '?action=load&_=' + Date.now(), { method:'GET', redirect:'follow' });
+  const data = await res.json();
+  if(data.error) throw new Error(data.error);
+  if(!Array.isArray(data.facilities) || !Array.isArray(data.staff)) throw new Error('クラウドの内容を読み込めませんでした');
+  return data;
+}
+// クラウドの最新(cloud)と、この端末の内容を合わせて、保存する内容(merged)を作る
+function planMerge(cloud, acceptRemoteDelete){
+  const cloudIds = cloud.facilities.map(f => f.id);
+  const localIds = state.facilities.map(f => f.id);
+  const hasBase = Object.keys(syncBaseline).length > 0;
+  const changed = new Set(), deleted = new Set(), remoteDeleted = new Set();
+  if(hasBase){
+    localIds.forEach(id => { if(!(id in syncBaseline) || sliceHash(state, id) !== syncBaseline[id]) changed.add(id); });
+    Object.keys(syncBaseline).forEach(id => { if(!localIds.includes(id)) deleted.add(id); });
+    // 自分が触っていないのに、クラウドに無い拠点 = ほかの人が消したか、読み込みが途中だったか
+    const missing = localIds.filter(id => id in syncBaseline && !changed.has(id) && !cloudIds.includes(id));
+    if(missing.length > 2 || (missing.length > 0 && missing.length * 2 >= localIds.length)){
+      throw new Error('クラウドの内容が前と大きく違うため、保存を見送りました。自動でやり直します。続くときは画面を再読み込みしてください');
+    }
+    if(missing.length > 0){
+      if(!acceptRemoteDelete) return { suspicious: true };
+      missing.forEach(id => remoteDeleted.add(id));
+    }
+  }else{
+    // この端末に「最後に合わせた時点」の記録が無いとき: 開いている拠点と、クラウドに無い拠点だけを、この端末の内容にする
+    localIds.forEach(id => { if(id === currentFacId || !cloudIds.includes(id)) changed.add(id); });
+  }
+  const ids = localIds.filter(id => !remoteDeleted.has(id))
+    .concat(cloudIds.filter(id => !localIds.includes(id) && !deleted.has(id)));
+  const merged = { facilities: [], staff: [], shifts: {}, wishes: {}, oncalls: {}, confirmed: {}, punches: {} };
+  ids.forEach(id => {
+    const sl = facSlice(changed.has(id) ? state : cloud, id);
+    if(sl.facility) merged.facilities.push(sl.facility);
+    sl.staff.forEach(s => merged.staff.push(s));
+    ['shifts', 'wishes', 'oncalls', 'confirmed', 'punches'].forEach(k => Object.assign(merged[k], sl[k]));
+  });
+  if(hasBase && merged.facilities.length === 0) throw new Error('保存する内容が空になるため、保存を見送りました');
+  const planHash = {};
+  localIds.forEach(id => { planHash[id] = sliceHash(state, id); });
+  return { merged, changed, deleted, remoteDeleted, planHash };
+}
+
+async function gasLoad(silent){
+  if(!state.gasUrl){ if(!silent) toast('設定タブでGASのURLを入力してください'); return; }
+  if(!silent) toast('クラウドから読み込み中…');
   try{
-    const res = await fetch(state.gasUrl + '?action=load', { method:'GET', redirect:'follow' });
-    const data = await res.json();
-    if(data.error) throw new Error(data.error);
+    const data = await fetchCloud();
+    if(data.facilities.length === 0 && state.facilities.length > 0){
+      throw new Error('クラウドの内容が空でした(保存の途中かもしれません)。もう一度読み込んでください');
+    }
     if(data.facilities) state.facilities = data.facilities;
     if(data.staff) state.staff = data.staff;
     if(data.shifts) state.shifts = data.shifts;
@@ -3786,40 +3885,70 @@ async function gasLoad(){
     normalizeData();
     if(!currentFacility() && state.facilities.length) currentFacId = state.facilities[0].id;
     dirty = false;
+    syncBaseline = baselineFrom(state); // この時点を「クラウドと合っている状態」として覚える
+    lastSyncAt = Date.now();
     saveLocal();
     renderAll();
-    toast('クラウドのデータを読み込みました');
+    if(!silent) toast('クラウドのデータを読み込みました');
   }catch(e){
-    toast('読み込みに失敗しました: ' + e.message);
+    if(!silent) toast('読み込みに失敗しました: ' + e.message);
   }
 }
-async function gasSave(){
-  if(!state.gasUrl){ toast('設定タブでGASのURLを入力してください'); return; }
-  toast('クラウドに保存中…');
+// silent=true のときは、成功しても画面に何も出さない(自動保存用)
+async function gasSave(silent){
+  if(!state.gasUrl){ if(!silent) toast('設定タブでGASのURLを入力してください'); return; }
+  if(saveBusy){ saveAgain = true; return; }
+  saveBusy = true;
+  const revAtStart = editRev;
   try{
+    if(!silent) toast('クラウドに保存中…');
+    // ① クラウドの最新を読み直し、② 自分が変えた拠点だけ自分の内容にして、③ 保存する
+    let cloud = await fetchCloud();
+    let plan = planMerge(cloud, false);
+    if(plan.suspicious){
+      // 読み込みの途中だった可能性があるので、少し待ってもう一度読み直す
+      await new Promise(r => setTimeout(r, 2500));
+      cloud = await fetchCloud();
+      plan = planMerge(cloud, true);
+    }
     const res = await fetch(state.gasUrl, {
       method:'POST',
       redirect:'follow',
       headers:{ 'Content-Type':'text/plain;charset=utf-8' }, // preflight回避のためtext/plain
-      body: JSON.stringify({
-        action:'save',
-        facilities: state.facilities,
-        staff: state.staff,
-        shifts: state.shifts,
-        wishes: state.wishes,
-        oncalls: state.oncalls,
-        confirmed: state.confirmed,
-        punches: state.punches,
-      }),
+      body: JSON.stringify(Object.assign({ action:'save' }, plan.merged)),
     });
     const data = await res.json();
     if(data.error) throw new Error(data.error);
-    dirty = false;
-    saveLocal(); // 未保存フラグが端末に残らないよう、保存成功をローカルにも反映しておく
+    // 保存できた拠点の「最後に合わせた時点」を更新する(保存している間に編集した分は、次の保存の対象に残る)
+    plan.deleted.forEach(id => { delete syncBaseline[id]; });
+    plan.changed.forEach(id => { syncBaseline[id] = plan.planHash[id]; });
+    Object.keys(plan.planHash).forEach(id => { if(!(id in syncBaseline)) syncBaseline[id] = plan.planHash[id]; });
+    if(plan.remoteDeleted.size > 0){
+      // ほかの人が消した拠点は、この端末からも外す
+      plan.remoteDeleted.forEach(id => {
+        delete syncBaseline[id];
+        state.facilities = state.facilities.filter(f => f.id !== id);
+        state.staff = state.staff.filter(s => s.facilityId !== id);
+      });
+      if(!currentFacility() && state.facilities.length) currentFacId = state.facilities[0].id;
+      renderAll();
+    }
+    lastSyncAt = Date.now();
+    saveRetry = 0;
+    dirty = (editRev !== revAtStart); // 保存している間にまた編集していたら、未保存のまま残す
+    saveLocal(); // 未保存フラグが端末に残らないよう、保存結果をローカルにも反映しておく
     updateDirtyDot();
-    toast('クラウドに保存しました');
+    if(!silent) toast('クラウドに保存しました');
   }catch(e){
-    toast('保存に失敗しました: ' + e.message);
+    toast('保存に失敗しました: ' + e.message + '(変更はこの端末に残っています)');
+    if(saveRetry < 3){ // 通信が一時的に切れていた場合に備えて、30秒後にもう一度試す(最大3回)
+      saveRetry++;
+      clearTimeout(window.__saveRetryTimer);
+      window.__saveRetryTimer = setTimeout(() => { if(dirty) gasSave(true); }, 30000);
+    }
+  }finally{
+    saveBusy = false;
+    if(saveAgain){ saveAgain = false; if(dirty) gasSave(true); }
   }
 }
 // 確定した拠点・月のシフトをD1(かえりえポータル等の参照用)へ送信する
@@ -4820,7 +4949,7 @@ function bindEvents(){
   document.getElementById('btnCsv').addEventListener('click', exportCsv);
   document.getElementById('btnKinmuKeitai').addEventListener('click', exportKinmuKeitai);
   document.getElementById('btnPrint').addEventListener('click', () => window.print());
-  document.getElementById('btnCloudSave').addEventListener('click', gasSave);
+  document.getElementById('btnCloudSave').addEventListener('click', () => gasSave());
   document.getElementById('btnShiftConfirm').addEventListener('click', () => {
     const fac = currentFacility();
     if(!fac) return;
@@ -5061,7 +5190,7 @@ function bindEvents(){
     updateDirtyDot();
   });
   document.getElementById('btnGasTest').addEventListener('click', gasTest);
-  document.getElementById('btnCloudSave2').addEventListener('click', gasSave);
+  document.getElementById('btnCloudSave2').addEventListener('click', () => gasSave());
   document.getElementById('btnCloudLoad').addEventListener('click', () => {
     if(!dirty || confirm('この端末の未保存の変更が上書きされる可能性があります。読み込みますか?')) gasLoad();
   });
@@ -5089,6 +5218,17 @@ fillStaffForm(null);
 fillFacForm(null);
 bindEvents();
 renderAll();
+// 未保存の変更があるまま画面を閉じようとしたときに、確認を出す
+window.addEventListener('beforeunload', e => {
+  if(dirty && state.gasUrl){ e.preventDefault(); e.returnValue = ''; }
+});
+// 画面を開いたまま長く置いていた(別の人が保存しているかもしれない)ときは、戻ってきたときに最新を読み直す
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && state.gasUrl && !dirty && !saveBusy && !editingStaffId && !editingFacId
+     && Date.now() - lastSyncAt > 10 * 60 * 1000){
+    gasLoad(true);
+  }
+});
 if(state.gasUrl){
   if(dirty){
     // 前回、この端末で保存(クラウド保存)しないまま終了していた場合。
